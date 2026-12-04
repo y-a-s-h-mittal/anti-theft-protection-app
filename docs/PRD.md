@@ -1,626 +1,327 @@
-# PRD --- Personal Anti-Theft Alarm for Android
+# PRD: SIM Sentinel, Public Edition
 
-**Status:** Draft\
-**Version:** 0.1\
-**Platform:** Android\
-**Primary device for development and testing:** Nothing Phone (3a) Pro\
-**Implementation approach:** Flutter UI + native Android/Kotlin security
-service\
-**Distribution:** Personal sideloaded app; not initially intended for
-Play Store
+**Status:** Milestone 1 complete; Milestone 2 next\
+**Version:** 0.3 (public edition)\
+**Platform:** Android 13+ (`minSdk` 33, `targetSdk` 36)\
+**Primary device for development and testing:** Nothing Phone (3a) Pro, Android 17 (API 37)\
+**Implementation approach:** Flutter UI + native Android/Kotlin service\
+**Distribution:** Free, ad-free, fully offline app for the Google Play Store; open source on GitHub\
+**Companion document:** `PERSONAL_EDITION.md` (maintained privately, features deliberately kept out of this edition)
+
+------------------------------------------------------------------------
+
+## Changelog (v0.2 to v0.3)
+
+-   **Scope split.** This PRD now describes only the **public edition** that is meant for strangers and for Google Play. Features that need powerful or sensitive permissions (SMS commands, internet commands, location reporting, camera research) moved to `PERSONAL_EDITION.md`, a separate project for the owner's own phone.
+-   **Non-goals rewritten** and a new section, **"What this app relies on from Android"**, added. The app does not try to stop power-off or uninstall; it depends on the phone's own protections and on Google's theft-protection features, and it guides the owner to enable them.
+-   New requirements: **FR-15** setup checklist, **FR-16** multi-SIM support, **FR-17** donation link (deferred; policy check first).
+-   FR-05 now requires a **bundled sound with clear licensing** plus a picker.
+-   New section: **Distribution requirements (Google Play)**.
+-   Milestones restructured: hardening, compatibility and polish, then Play release.
 
 ------------------------------------------------------------------------
 
 ## 1. Product overview
 
-A personal anti-theft app that can be armed before travelling. While
-protection is armed, the app monitors for the disappearance of the
-phone's active SIM subscription. If the SIM appears to have been
-removed, the app starts a configurable countdown and then plays a loud,
-repeating alarm.
+SIM Sentinel is a minimal anti-theft alarm. The owner arms it before travelling. While armed, the app watches for the disappearance of the phone's active SIM subscription. If the SIM appears to have been removed, a countdown starts and then a loud, repeating alarm plays. The alarm continues independently of the Flutter screen and stops only after the owner unlocks the phone, opens the app and enters the app PIN.
 
-The alarm must continue independently of the Flutter screen. To stop it,
-the owner must unlock the phone, open the app's alarm screen, and
-authenticate with the app PIN.
+The app is free, has no ads, no accounts, no analytics and no network use. It does exactly what it advertises and nothing else.
 
-The app may later support authenticated remote commands over SMS and the
-internet. These are secondary features and must not delay delivery of
-the core SIM-removal alarm.
-
-This is a deterrent and recovery aid, not a guarantee that a stolen
-phone can be tracked, kept powered on, or prevented from being disabled.
+It is a **deterrent that works alongside** the phone's own security and Google's theft-protection features. It is not a guarantee that a stolen phone can be tracked, kept powered on, or protected from being disabled.
 
 ## 2. Problem statement
 
-If a phone is stolen, a thief may remove its SIM to prevent ordinary
-cellular communication. The owner wants the phone to react locally to a
-suspected SIM removal, even if the Flutter app is no longer visible and
-the phone has no internet connection.
-
-The app should make casual tampering more conspicuous by sounding an
-alarm after a short delay, while requiring owner authentication to stop
-that alarm.
+A thief often removes the SIM to cut cellular communication. The owner wants the phone to react locally to a suspected SIM removal, even when the app is not visible and the phone has no internet, and to make casual tampering conspicuous.
 
 ## 3. Goals
 
-1.  Let the owner manually arm and disarm anti-theft protection.
-2.  Detect a likely disappearance of the SIM subscription that was
-    present when protection was armed.
-3.  Start a configurable countdown after a qualifying SIM-removal event.
-4.  Play a loud, repeating alarm after the countdown.
-5.  Keep countdown and alarm logic in native Android code so they do not
-    depend on the Flutter activity or Dart isolate remaining alive.
-6.  Require the owner to unlock the phone and enter the app PIN before
-    the app stops an active alarm.
-7.  Make monitoring state visible through an ongoing Android
-    notification.
-8.  Clearly communicate limitations, permissions, and protection status
-    to the owner.
+1.  Let the owner manually arm and disarm protection.
+2.  Detect a likely disappearance of the SIM subscription that was present when protection was armed.
+3.  Start a configurable countdown, then play a loud, repeating alarm.
+4.  Keep countdown and alarm logic native so they do not depend on the Flutter UI.
+5.  Require the owner to unlock the phone and enter the PIN to stop an active alarm.
+6.  Show monitoring state through an ongoing notification, and be honest when protection is not active.
+7.  Guide the owner to enable the phone's own protections that this app depends on.
+8.  Communicate limitations, permissions and status clearly.
+9.  Meet Google Play requirements for a free, privacy-respecting utility.
 
 ## 4. Non-goals
 
-The first release will not attempt to:
+The public edition will **not**:
 
--   Prevent the phone from being powered off, force-stopped,
-    factory-reset, or uninstalled.
--   Guarantee operation after Android or the manufacturer terminates the
-    app or its service.
--   Bypass Android lock-screen security or device-owner restrictions.
--   Guarantee that an alarm cannot be silenced using hardware controls,
-    system settings, or other means.
--   Silently capture photographs or record audio.
--   Guarantee location retrieval or transmission when the phone is
-    offline.
--   Treat loss of mobile signal, airplane mode, or loss of internet as
-    proof of SIM removal.
--   Replace Google's Android theft-protection features or the phone's
-    built-in security settings.
+-   Try to stop the phone from being powered off, force-stopped, uninstalled or factory-reset. That would need device-administrator-style control, and it is the behaviour of malware. Protection against these relies on the phone itself (next section).
+-   Hide itself, hide its notification, or operate covertly in any way.
+-   Photograph, record audio or capture anything silently.
+-   Bypass or weaken lock-screen security, or use device-admin or accessibility privileges.
+-   Guarantee operation after Android or the manufacturer stops the app.
+-   Treat loss of signal, airplane mode or loss of internet as SIM removal.
+-   Collect data, show ads, require an account or use the network.
+-   Replace Google's or the manufacturer's theft protection. It complements them.
 
-## 5. Target user and primary device
+## 5. What this app relies on from Android
 
-The initial user is the phone's owner, installing the app on their own
-Android device.
+The app is effective only if the owner's phone is set up sensibly. It cannot enforce or verify most of this, so it **tells the owner** and checks what it can.
 
-The first implementation and acceptance testing target is a Nothing
-Phone (3a) Pro running the user's installed Nothing OS / Android
-version. Android version, target SDK, permission behaviour, and Nothing
-OS background-management behaviour must be verified on the actual device
-during development. Do not assume that behaviour documented for an older
-Android version remains valid.
-
-The app should be designed with Android platform compatibility in mind,
-but broad device support is not a first-release acceptance requirement.
+| Dependency | Why it matters | Can the app check it? |
+|---|---|---|
+| A **secure lock screen** (PIN, pattern or biometric) | Without it anyone can open the phone and the app | Yes (`KeyguardManager.isDeviceSecure`) |
+| **Power-off needs unlocking**, where the phone offers that option (the developer's phone does; it is not universal) | Otherwise a thief can switch the phone off before it reacts | No; guidance only |
+| **Google's theft protection and Find Hub**, and where available Theft Detection Lock, Offline Device Lock and Identity Check (names and availability vary; verify wording at release) | Locks and locates the phone; this app does not replace it | No; guidance only |
+| Quick settings (airplane mode, etc.) not reachable from the lock screen, where possible | Makes silencing the phone harder | No; guidance only |
+| App **not battery-restricted** | Prevents the OS from stopping monitoring | Yes (`isIgnoringBatteryOptimizations` query) |
+| Notification and Phone permissions granted | Needed to monitor and to show status | Yes |
+| Optional SIM PIN lock | A removed SIM is useless to a thief | No; guidance only |
 
 ## 6. Primary user journey
 
-1.  The owner opens the app before travelling.
-2.  The owner has configured an alarm sound, countdown duration, and
-    PIN.
-3.  The owner taps **Arm protection**.
-4.  The app explains and requests the permissions needed for SIM-state
-    monitoring and the foreground service.
-5.  The native Android component records the currently observed
-    SIM/subscription baseline and starts its monitoring service while
-    the app is visible.
-6.  The app displays that protection is armed and an ongoing
-    notification indicates that monitoring is active.
-7.  The owner can leave the app and lock the phone.
-8.  If the monitored SIM subscription disappears in a way the app
-    classifies as a likely removal, the native service starts the
-    countdown.
-9.  If the SIM state returns during the countdown, the app follows the
-    configured event policy. The initial default should be to cancel the
-    pending countdown only if the original monitored subscription is
-    restored; this behaviour must be verified and documented.
-10. When the countdown expires, the native component starts the alarm.
-11. The owner unlocks the phone, opens the app, enters the PIN, and taps
-    **Stop alarm**.
-12. The app stops playback and records the event locally. Protection
-    remains disarmed until the owner explicitly arms it again.
+1.  The owner opens the app, sets a PIN and works through the setup checklist.
+2.  The owner taps **Arm protection**; the app explains and requests permissions.
+3.  The service starts while the app is visible; the app shows **Armed** only once the service confirms.
+4.  The owner leaves the app and locks the phone.
+5.  If the baseline subscription disappears and stays missing for the debounce period, the countdown starts.
+6.  If the same subscription returns (stable for 2 s) before expiry, the countdown is cancelled.
+7.  At expiry the alarm starts (sound, and flashlight if enabled). Reinserting the SIM does not stop it.
+8.  The owner unlocks the phone, opens the app, enters the PIN and stops the alarm; protection returns to **Disarmed**.
 
 ## 7. Functional requirements
 
-### P0 --- Required for the first usable release
+### P0: Required for the public release
 
 #### FR-01: Arm and disarm protection
 
--   The owner can explicitly arm and disarm protection from the app.
--   The app must show one unambiguous state: **Disarmed**, **Armed**,
-    **Countdown active**, or **Alarm active**.
--   Arming must happen from a user-visible app screen.
--   The app must not claim protection is active unless the native
-    monitoring component has confirmed that it started successfully.
--   Disarming requires app authentication when an alarm is active.
-    Normal disarming while no alarm is active may use the configured app
-    policy, but should not be accidental.
+-   One unambiguous state: **Disarmed**, **Armed**, **Countdown active**, **Alarm active**, with a neutral **Starting…** until the service confirms.
+-   Arming happens from a visible screen and is refused if protection is already active, no PIN is set, permissions are missing, the SIM cannot be read, or no active SIM exists.
+-   The app never claims protection is active unless the service is running; otherwise it shows **Protection NOT active**.
+-   **Disarming and stopping the alarm require the PIN in every state.**
 
 #### FR-02: Record the SIM baseline
 
--   When protection is armed, the native component records the
-    subscription/SIM information available through supported public
-    Android APIs.
--   Store only the minimum information needed to compare the observed
-    subscription state.
--   Support testing on a device with one SIM first. Dual-SIM behaviour
-    is a later compatibility test.
--   Do not store or display the SIM's full phone number unless it is
-    genuinely required; it should not be required for the core feature.
+-   On arming, store only the **subscription ID(s)** of the active SIM(s). Never store or show the phone number.
+-   Multi-SIM handling is FR-16.
 
 #### FR-03: Detect likely SIM removal
 
--   Monitor subscription changes using supported Android APIs, such as
-    `SubscriptionManager` and its subscription-change listener, subject
-    to the permissions and API behaviour of the target Android version.
--   Compare the current observed state with the baseline captured when
-    protection was armed.
--   A missing subscription is a **suspected removal event**, not
-    definitive proof that a physical SIM tray was ejected.
--   Do not treat mobile-data disconnection, loss of signal, or internet
-    disconnection alone as SIM removal.
--   Record the observed event and timestamp for debugging.
--   The implementation must document known false-positive and
-    false-negative cases.
+-   Observe changes with `SubscriptionManager`. **Callbacks are prompts, not events:** each one re-reads the active list. Removal means a baseline ID is absent for **1.5 s**; restoration needs **2 s** of stability.
+-   Mobile-data loss, signal loss, airplane mode and callback bursts must not trigger it.
+-   Log events with timestamps. Document known false-positive and false-negative cases (`docs/MILESTONE_1.md`).
 
 #### FR-04: Countdown
 
--   Provide a configurable countdown, with a default of 30 seconds and
-    an initial supported range of 10--60 seconds.
--   Run countdown logic natively, not with a Flutter/Dart timer.
--   The countdown must continue if the Flutter activity is closed or the
-    screen is locked, provided Android allows the service to continue.
--   Display countdown status in the app when it is open and in the
-    ongoing notification where practical.
--   Define and test what happens if the original SIM subscription
-    reappears during the countdown.
+-   Configurable **5-60 s, default 10 s**, changeable while disarmed.
+-   Native, with an absolute deadline measured from when the SIM first went missing, persisted, with a partial wake lock for its duration.
+-   Status in the app and as a chronometer in the notification.
+-   If the original subscription returns before expiry, cancel and return to **Armed**.
 
 #### FR-05: Alarm playback
 
--   Play a user-selected bundled or imported audio file when the
-    countdown expires.
--   Use native Android audio APIs, not playback that depends on the
-    Flutter UI.
--   Repeat playback until the owner authenticates and stops it, or until
-    the operating system/device interrupts it.
--   Request and use the appropriate foreground-service type, audio
-    usage, and permissions for the target Android version.
--   Handle audio focus and interruptions deliberately. Do not promise
-    that the app can override system volume, Do Not Disturb, hardware
-    buttons, or every system audio policy.
--   Provide a test-alarm function so the owner can verify sound and
-    volume before relying on the feature.
+-   Native looping `MediaPlayer` on the **alarm stream**, so it sounds in silent mode and ignores media volume.
+-   **Sound:** the app ships at least one alarm sound that is **owned by the project or has a licence permitting redistribution**, and lets the owner **pick another or import a file**. The phone's default alarm tone is the fallback. (Today the sound is a user-supplied `res/raw/atp_alarm.<ext>`.)
+-   Plays until the PIN is entered or the OS interrupts it. Audio focus loss is ignored and logged.
+-   **Volume defence:** maximum at alarm start, re-asserted on each volume-change broadcast plus a 100 ms loop; the owner's volume is restored afterwards. The app does not claim to override Do Not Disturb, hardware buttons or every audio policy.
+-   Foreground service types `specialUse|mediaPlayback`, started from the visible Arm action (Android 17 background-audio rules).
+-   Test alarm (5 s, disarmed only).
+-   Known issue: a ~1 s gap on each loop; gapless playback to be investigated.
 
-#### FR-06: PIN-protected alarm cancellation
+#### FR-06: PIN-protected cancellation
 
--   The owner must unlock the device, open the app, and enter the app
-    PIN to stop an active alarm.
--   The app must not store the PIN as plaintext.
--   Store a salted password hash using a suitable password-hashing
-    approach available for Android; do not invent a cryptographic
-    scheme.
--   Add basic retry throttling and avoid revealing whether a partial PIN
-    was correct.
--   If the app data is cleared or the app is uninstalled, the PIN and
-    local state may be lost; this limitation must be documented.
+-   PIN of **4-8 digits**, set before arming; changing it needs the current PIN.
+-   Salted **PBKDF2WithHmacSHA256** hash (120,000 iterations), verified in Kotlin only; never stored or logged in plaintext.
+-   **Throttling:** 5 free attempts, then 30 s doubling to 15 min, persisted. The dialog shows attempts remaining and a live lockout countdown inside itself, and never reveals how close a wrong PIN was.
+-   Clearing app data or uninstalling loses the PIN and state; documented.
 
 #### FR-07: Persistent status notification
 
--   While protection is armed, show an ongoing notification that
-    accurately reflects monitoring status.
--   The notification must not expose the PIN, secret command tokens, or
-    sensitive location information.
--   Tapping it should open the app's status screen.
--   If monitoring stops unexpectedly and the app can detect that fact,
-    show an appropriate status rather than silently claiming protection
-    continues.
+-   Ongoing, accurate, with no secrets; tapping opens the app; shows the countdown in the Countdown state.
+-   **Known issue:** Android 14+ lets users dismiss foreground-service notifications. Re-post on dismissal and whenever the app opens (Milestone 2).
+-   If the service stops, the app reports it when opened; detection while closed is planned.
 
 #### FR-08: Local event log
 
--   Store a small local log of arming, disarming, suspected SIM changes,
-    countdown start/cancel, alarm start, and alarm stop.
--   Include timestamps and diagnostic state, but avoid unnecessary
-    personal or SIM data.
--   Provide a way to clear the log.
+-   Today: a temporary debug log. Milestone 2: a structured, local, clearable log (arm, disarm, SIM changes, countdown start/cancel, alarm start/stop, timestamps, minimal data).
 
-### P1 --- Remote commands and recovery support
+#### FR-15: Setup checklist (new)
 
-These features are intentionally excluded from the first milestone.
+-   A first-run prompt and a permanent **Setup** screen listing the dependencies in section 5.
+-   Items the app can check show a green tick or a warning; guidance-only items are clearly labelled "cannot be verified", with a button that opens the relevant system settings.
+-   Wording must not promise protection the app cannot deliver.
 
-#### FR-09: Authenticated SMS commands
+#### FR-16: Multi-SIM support (new)
 
--   Allow the owner to configure one or more trusted sender numbers.
--   Support a small set of commands, initially: `STATUS`, `ALARM`, and
-    `LOCATE`.
--   Authenticate commands using a high-entropy secret or
-    message-authentication token, not a predictable keyword or the app
-    PIN.
--   Include unique command identifiers, expiry, and replay protection.
--   Never execute a command solely because its body contains a keyword.
--   Explain that SMS commands cannot reach the phone if its SIM is
-    removed and it has no other connectivity.
--   Confirm the exact Android SMS permissions and restrictions for the
-    target OS before implementation. Sideloading does not remove
-    Android's runtime permission or background-execution restrictions.
+-   Most phones in the wider market are dual-SIM or eSIM, so single-SIM-only is not enough for a public release.
+-   Baseline all subscriptions active at arming; trigger when **any** of them disappears. Define behaviour for eSIM profile changes and for a SIM being disabled in settings. Test on real dual-SIM hardware.
+-   Until then arming is refused with a clear message on multi-SIM phones.
 
-#### FR-10: Internet-based remote commands
+### P1: Enhancements (public edition)
 
--   Consider Firebase Cloud Messaging (FCM) or another suitable push
-    mechanism.
--   Accept commands only after cryptographic/authentication checks.
--   Design for delayed, duplicated, downgraded, or undelivered push
-    messages.
--   Internet commands work only when the device has usable connectivity
-    and the app has not been force-stopped or otherwise prevented from
-    running.
+#### FR-13: Optional biometric unlock
 
-#### FR-11: Location reporting
+-   Opt-in alternative to the PIN for disarming or stopping the alarm, using `BiometricPrompt` with strong (Class 3) biometrics only. PIN remains mandatory (setup, fallback, settings).
+-   Verification stays native; Dart never sends a "success" flag.
+-   Document the trade-off: any fingerprint enrolled on the phone can stop the alarm.
 
--   With explicit prior permission, obtain a location fix and send it to
-    a secure owner-controlled endpoint.
--   Request background location only if the chosen implementation
-    genuinely requires it and the user understands why.
--   Clearly handle location disabled, permission revoked, no GPS fix, no
-    network, and stale coordinates.
--   Do not claim a location is live if it is old or cached.
--   Never expose location to an unauthenticated endpoint.
+#### FR-14: Flashlight strobe
 
-### P2 --- Research only; not committed
+-   While the alarm is active, blink the rear flash as a visual indicator (the camera torch API does not need camera capture or the CAMERA permission; verify on target devices).
+-   **At most about 3 flashes per second** (photosensitivity safety). Optional setting; the test alarm also flashes; off when the alarm stops; handle no flash, camera in use and overheating.
 
-#### FR-12: Camera capture
+#### FR-17: Donation link (new, deferred)
 
--   Investigate whether a user-initiated, properly declared camera
-    foreground service can capture an image under the required
-    locked-screen conditions on the target Android version.
--   Treat this as an experiment, not a promised feature.
--   Camera permission alone does not grant unrestricted background
-    camera access.
--   Do not implement covert camera capture or audio recording.
--   Do not make camera functionality a dependency of the anti-theft
-    alarm.
+-   A small link at the bottom of Settings for people who want to support the app. The app must stay free, ad-free and fully functional without it.
+-   **Check Google Play's current Payments and donation rules before adding**, since in-app donation links may not be allowed or may need special handling. Fallback: put the donation link only in the GitHub README and on the store listing website, not inside the app.
+
+### Moved out of this PRD
+
+FR-09 (SMS commands), FR-10 (internet commands), FR-11 (location reporting) and FR-12 (camera research) are described in `PERSONAL_EDITION.md`. Their requirement numbers are kept there so references still make sense. **FR-12's rule applies everywhere:** no covert camera or audio capture.
 
 ## 8. Non-functional requirements
 
 ### Reliability
 
--   The countdown and alarm state machine must be native and independent
-    of Flutter UI lifecycle.
--   Persist enough state to recover sensibly after process recreation.
--   Use appropriate Android foreground-service declarations and
-    permissions for the actual work being performed.
--   Start the monitoring foreground service from a user-visible activity
-    when protection is armed.
--   Test behaviour under screen lock, app navigation away, activity
-    destruction, process recreation, battery optimisation, reboot, and
-    force-stop.
--   Never describe a foreground service as impossible for Android or the
-    manufacturer to stop.
+-   The state machine is native and independent of the Flutter lifecycle; state is persisted; mid-countdown and mid-alarm recovery works after service recreation.
+-   Foreground-service declarations and permissions match the actual work; the service starts from a visible activity.
+-   Test under screen lock, navigation away, activity destruction, process recreation, battery optimisation, reboot and force-stop (reboot and battery remain).
+-   Never describe a foreground service as impossible for Android or the manufacturer to stop.
 
 ### Security and privacy
 
--   Collect the minimum data needed.
--   Keep the PIN hash and remote-command secrets out of source control.
--   Do not hardcode API keys or command secrets in the repository.
--   Use encrypted storage for sensitive local secrets where appropriate.
--   Use HTTPS for remote communication.
--   Validate sender identity and authenticate remote commands
-    cryptographically.
--   Do not log secrets, PINs, full message contents, or unnecessary
-    location data.
--   The app must not upload data unless the owner has configured and
-    enabled that feature.
+-   Collect the minimum data (subscription IDs). No network, no analytics, no ads, no accounts.
+-   Never log PINs or secrets. Keep signing keys and any secrets out of source control.
+-   Consider wrapping the PIN hash with the Android Keystore.
 
 ### Usability
 
--   The main screen must make the current protection state obvious.
--   Permission explanations must say what each permission is used for.
--   If a required permission is missing or monitoring cannot start, the
-    app must show that protection is not active.
--   Settings should use plain language and sensible defaults.
+-   The main screen makes the state obvious. Permission explanations appear before Android's prompts. Missing permissions or a dead service are shown as "protection not active".
+-   Plain language, sensible defaults, accessible (screen-reader labels, large touch targets, readable contrast).
+
+### Battery and performance
+
+-   No polling while armed; work happens only on SIM events; wake locks are short and capped; Home stops refreshing when not visible.
+-   A 4-hour armed measurement is planned for Milestone 2.
 
 ### Maintainability
 
--   Keep Android-specific monitoring, countdown, and alarm logic in a
-    small native Kotlin module/service.
--   Keep Flutter responsible for configuration, status display, PIN
-    entry, and user interaction.
--   Use a documented Flutter `MethodChannel` (or an equivalent
-    maintained platform integration) for commands and state updates.
--   Avoid putting critical background behaviour in a Dart isolate or
-    relying on a Flutter plugin to keep the app alive.
+-   Android-specific logic lives in a small Kotlin module. Flutter handles UI and configuration.
+-   One documented `MethodChannel` (`anti_theft/native`, contract v1 in `docs/MILESTONE_1.md`); changes to it are additive and versioned.
 
-## 9. Proposed technical architecture
+## 9. Technical architecture
 
-### Flutter layer
+**Flutter (`lib/`):** `main.dart`; `models/`; `services/native_bridge.dart`; `screens/` (home, settings, log, later setup); `widgets/` (status card, PIN dialog and flows, permission flow).
 
-Responsibilities: - Main status screen - Arm/disarm controls - PIN setup
-and entry - Countdown configuration - Alarm sound selection and test -
-Permission education and status - Local event-log display - Future
-remote-command configuration
+**Kotlin:** `MainActivity`; `bridge/ChannelHandler`; `service/MonitoringService` (owns the state machine); `sim/SimMonitor`; `alarm/CountdownManager`, `alarm/AlarmPlayer`; `state/ProtectionState`, `PinStore`, `EventLogStore` (Milestone 2), `SpikeLog` (temporary).
 
-### Native Android/Kotlin layer
-
-Responsibilities: - Foreground monitoring service -
-Subscription/SIM-state observation - Baseline comparison - Countdown
-state machine - Native alarm playback - PIN-verification handoff or
-secure verification boundary - Persistent state and event recording -
-Future SMS receiver, location work, and push-command handling
-
-### Flutter ↔ Android bridge
-
--   Define a small, versioned method/event contract.
--   Flutter can request operations such as `arm`, `disarm`, `stopAlarm`,
-    `getStatus`, and `testAlarm`.
--   Native Android code remains authoritative for armed/countdown/alarm
-    state.
--   Do not assume Flutter is running when a SIM event occurs.
--   On app launch, Flutter must query native state rather than trusting
-    stale UI state.
-
-### State model
+**Bridge (v1):** `requestPermissions`, `permissionStatus`, `openAppSettings`, `arm`, `disarm`/`stopAlarm`, `setPin`, `pinStatus`, `testAlarm`, `setCountdownSeconds`, `getStatus`, `getLog`, `clearLog`. Native state is authoritative; Flutter queries it on every launch and refresh.
 
 ``` text
-DISARMED
-   |
-   | Owner arms protection
-   v
-ARMED
-   |
-   | Suspected monitored SIM disappearance
-   v
-COUNTDOWN
-   |                 |
-   | Original SIM    | Countdown expires
-   | restored        v
-   |              ALARMING
-   |                 |
-   |                 | Owner unlocks device,
-   |                 | enters correct app PIN
-   |                 v
-   +-------------- DISARMED
+DISARMED --arm--> ARMED --baseline SIM missing (stable 1.5 s)--> COUNTDOWN
+   ^                ^                                              |
+   |                +------- same SIM back (stable 2 s) -----------+
+   |                                                               |
+   |                                          deadline reached     v
+   +------- correct PIN (from ARMED, COUNTDOWN or ALARMING) ---- ALARMING
+                                                    (latched: SIM return does not stop it)
 ```
-
-The exact transition for SIM restoration during countdown must be
-validated and fixed in the implementation specification before coding.
 
 ## 10. Permissions and Android platform constraints
 
-The exact manifest declarations and runtime permission flow must be
-decided against the target SDK and the Android version installed on the
-test phone. Likely areas to investigate include:
+Declared today: `READ_PHONE_STATE`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE`, `FOREGROUND_SERVICE_SPECIAL_USE`, `FOREGROUND_SERVICE_MEDIA_PLAYBACK`, `WAKE_LOCK`. The public edition adds no SMS, location, camera, accessibility or device-admin permissions.
 
--   Phone-state/subscription access needed by the chosen SIM-monitoring
-    API.
--   Notification permission and notification-channel setup.
--   Foreground-service permission and the correct foreground-service
-    type.
--   Audio playback behaviour and any newer Android background-audio
-    restrictions.
--   Boot receiver restrictions if reboot recovery is added.
--   SMS permissions for the optional SMS feature.
--   Location and background-location permissions for optional location
-    reporting.
--   Camera foreground-service and while-in-use restrictions for any
-    future camera experiment.
+-   Foreground services must start from a visible activity (the Arm tap).
+-   **Android 17 background-audio hardening:** playing audio, taking focus and changing volume from the background need a visible activity or a non-short foreground service; apps targeting API 37 also need while-in-use capability. Failures are silent. Verified on the target phone, including `adb shell cmd audio set-enable-hardening throw`. A service restarted by Android, or started from `BOOT_COMPLETED`, may lose audio rights; to be tested.
+-   Users can dismiss foreground-service notifications on Android 14+.
+-   A normal app cannot prevent force-stop, shutdown, uninstall or factory reset.
+-   Reboot recovery is best-effort. OEM battery management differs; test other manufacturers.
+-   Detection relies on a likely subscription disappearance, since there is no public tray-ejection event; validated on one device so far.
 
-Important constraints: - Android restricts starting foreground services
-from the background in many situations. Start the core monitoring
-service as part of the owner's visible **Arm protection** action. -
-Android versions continue to add foreground-service type and
-background-execution restrictions. Re-check current official Android
-documentation before implementation; do not copy an old tutorial's
-manifest and assume it is valid. - A normal app cannot reliably prevent
-force-stop, shutdown, uninstall, or factory reset. - Reboot recovery is
-best-effort and must be tested against current Android restrictions. -
-Nothing OS may apply additional battery/background management. Test the
-actual phone rather than assuming stock Android behaviour. - Public
-Android APIs may report subscription changes but do not provide a
-universally reliable physical SIM-tray-ejection event. The feature is
-therefore based on a likely subscription disappearance and must be
-tested on-device.
+## 11. Distribution requirements (Google Play)
 
-## 11. Acceptance criteria for the first milestone
+Verify each item against Google's current policy before release.
 
-The first milestone is successful only if all of the following work on
-the target phone:
+-   **Developer account:** a personal account created after 13 November 2023 must run a **closed test with at least 12 testers opted in continuously for 14 days** before applying for production access. Organization accounts are exempt. Plan about three weeks from first upload.
+-   **Foreground service declaration:** declare each foreground service type on Play Console's App content page, with a description of the functionality, the user impact if it is not allowed to run, and a demo video. All types are subject to review, and `specialUse` is meant for limited scenarios. **Risk:** the SIM-monitoring service uses `specialUse`; write the declaration carefully and have a contingency if it is rejected.
+-   **Privacy policy and Data safety form:** required even though the app collects nothing; the Phone permission must be justified in plain language.
+-   **Target API level:** keep `targetSdk` at the level Play currently requires.
+-   **Store listing:** no claims of guaranteed theft prevention; state the limitations and the dependence on the phone's own protections; no ads or tracking.
+-   **Alarm sound:** bundled audio must be owned or redistributable.
+-   **Signing and format:** Play App Signing and an Android App Bundle.
+-   **Donations:** see FR-17.
+-   **Developer verification:** Google is rolling out identity verification for developers of sideloaded apps; check how it affects installing the app outside Play.
 
-1.  The app can be installed and opened.
-2.  The owner can set a PIN and select an alarm sound.
-3.  The owner can arm protection while the app is visible.
-4.  The app confirms that the native monitoring service started.
-5.  The owner can leave the app and lock the phone.
-6.  Physically removing the monitored SIM causes the native component to
-    detect a qualifying subscription disappearance.
-7.  The configured countdown starts and runs without the Flutter screen
-    being open.
-8.  The alarm starts when the countdown expires.
-9.  The alarm continues after the Flutter activity is closed, subject to
-    documented OS/device limits.
-10. The owner can unlock the phone, open the app, enter the correct PIN,
-    and stop the alarm.
-11. An incorrect PIN does not stop the alarm.
-12. The app reports failures honestly when permissions are missing or
-    the service cannot start.
+## 12. Acceptance criteria
 
-A test is not considered passed merely because it works while the app is
-open.
+### Milestone 1 (passed on the target phone)
 
-## 12. Test plan
+1.  Installs and opens. 2. PIN can be set and a sound used. 3. Arms while visible. 4. Service start confirmed. 5. Works after leaving the app and locking. 6. SIM removal detected. 7. Countdown runs without the Flutter screen. 8. Alarm starts at expiry. 9. Alarm continues with the activity closed. 10. Correct PIN stops it. 11. Wrong PIN does not. 12. Failures reported honestly (missing permissions; service not running after force-stop).
 
-Test on the physical Nothing Phone (3a) Pro. Use a spare SIM if
-possible.
+### Public release (to be met)
 
-  -----------------------------------------------------------------------
-  Test                                Expected result
-  ----------------------------------- -----------------------------------
-  Arm with SIM present                Native service starts; state
-                                      becomes Armed
+Everything in Milestone 1, plus: setup checklist (FR-15); multi-SIM (FR-16) verified on dual-SIM hardware; bundled sound with a picker; notification resilience; event log; reboot, battery and permission-revocation behaviour recorded and reported honestly; tested on at least two other phones from different manufacturers; Play declarations accepted; store listing and privacy policy complete.
 
-  Close Flutter activity              Monitoring remains active under
-                                      normal OS conditions
+## 13. Test plan
 
-  Lock screen                         Monitoring continues under normal
-                                      OS conditions
+  Test                                   Status
+  -------------------------------------- ---------------------------------------------------
+  Arm, close, lock, remove SIM, alarm    Passed (including ~16 min, ~41 min and overnight idle)
+  Wrong/correct PIN, lockout             Passed
+  SIM back during countdown / alarm      Passed (cancel / latched)
+  Airplane mode                          Passed (no false trigger)
+  Permission revoked, force-stop         Passed (reported honestly)
+  Android 17 hardening (`throw`)         Passed
+  Reboot while armed                     Milestone 2
+  Battery optimisation, OEM limits       Milestone 2 and 3 (other manufacturers)
+  4-hour battery measurement             Milestone 2
+  Dual-SIM, eSIM, SIM disabled in settings   Milestone 3
+  Other phones and Android versions      Milestone 3
+  Closed test (12 testers, 14 days)      Milestone 4
 
-  Remove SIM while armed              A qualifying subscription change is
-                                      observed, or the limitation is
-                                      recorded
+## 14. Delivery milestones
 
-  Wait through countdown              Alarm starts at the configured time
+-   **Milestone 0 (done):** technical spike (`docs/MILESTONE_0.md`).
+-   **Milestone 1 (done):** core alarm, stages 1A-1D (`docs/MILESTONE_1.md`).
+-   **Milestone 2: Hardening.** Notification resilience and "Resume protection"; flashlight strobe (FR-14); gapless loop; event log; sound picker and bundled sound; setup checklist (FR-15); reboot, force-stop, battery and permission-revocation behaviour; 4-hour battery measurement; unit tests; optional biometric unlock (FR-13) last.
+-   **Milestone 3: Compatibility and polish.** Multi-SIM and eSIM (FR-16); testing on other manufacturers and Android versions; accessibility; copy review; privacy policy text; decide on the donation link (FR-17).
+-   **Milestone 4: Play release.** Developer account, store assets, foreground-service and permission declarations, closed test with 12 testers for 14 days, production access, launch.
 
-  Enter wrong PIN                     Alarm continues
+## 15. Key risks
 
-  Enter correct PIN                   Alarm stops and state becomes
-                                      Disarmed
+  Risk                                         Impact                              Mitigation
+  -------------------------------------------- ----------------------------------- -----------------------------------------
+  No reliable physical SIM-ejection event      Trigger is state-based              Validated on-device; document false cases
+  Other phones behave differently              Detection or background limits      Test other manufacturers (Milestone 3)
+  Play rejects the `specialUse` declaration    Cannot publish                      Careful declaration; contingency design
+  Closed-test requirement                      About 3 weeks delay                 Recruit 12 testers early
+  Dual-SIM phones unsupported                  Most users cannot arm               FR-16
+  Owner does not set up the phone's own protections   App is easy to defeat        Setup checklist; honest store listing
+  OEM battery management stops the service     Monitoring stops                    Report health honestly; guide settings
+  Alarm silenced or interrupted                Weaker deterrent                    Volume defence; document limits
+  Foreground notification dismissed            Misreading of status                Re-post on dismissal and app open
+  Alarm loop gap                               Slightly weaker alarm               Investigate gapless playback
+  Service restarted by Android loses audio     Silent alarm after restart/reboot   Test; document; consider alternatives
+  Misleading claims in the store listing       Policy action                       Conservative wording
+  Donation link violates Play rules            Policy action                       Check first; GitHub-only fallback
+  PIN hash in plain app-private storage        Weaker if the device is compromised Consider Keystore wrapping
 
-  Restore SIM during countdown        Behaviour matches the explicitly
-                                      chosen policy
+## 16. Decisions
 
-  Toggle airplane mode                Must not be misclassified as
-                                      physical SIM removal without
-                                      supporting evidence
+**Resolved**
 
-  Lose mobile signal                  Must not automatically be treated
-                                      as SIM removal
+1.  SIM restored during countdown cancels and returns to Armed (same subscription, stable 2 s); in ALARMING the alarm is latched.
+2.  Default countdown 10 s, range 5-60 s.
+3.  After a PIN stop: Disarmed.
+4.  PIN 4-8 digits, required for every disarm; lockout as in FR-06.
+5.  Two editions: this public edition, and a personal edition for the owner's phone (separate project).
+6.  The app relies on the phone's own power-off protection and on Google's theft protection, and guides the owner to enable them.
 
-  Reboot phone                        Record whether and how recovery
-                                      works; do not assume it does
+**Open**
 
-  Force-stop app                      Record expected Android behaviour;
-                                      app may not resume until manually
-                                      launched
+1.  Personal or organization Play developer account?
+2.  Donation link inside the app or outside it (FR-17)?
+3.  Keystore wrapping of the PIN hash?
+4.  Which alarm sounds to ship, and under what licence?
 
-  Disable a required permission       App reports protection unavailable
-                                      or degraded
+## 17. Definition of success
 
-  Enable battery optimisation /       Record whether monitoring is
-  manufacturer restrictions           affected
-  -----------------------------------------------------------------------
+The public edition is successful if the core local sequence works reliably on a range of ordinary phones:
 
-Also test false positives, delayed subscription callbacks, SIM
-reinsertion, and repeated SIM-state changes.
+**Arm → close app → lock phone → remove SIM → countdown → loud alarm → unlock → enter PIN → stop alarm**
 
-## 13. Delivery milestones
-
-### Milestone 0 --- Technical spike
-
--   Create a minimal Flutter app with a Kotlin platform bridge.
--   Start and stop a native foreground service from a visible screen.
--   Observe subscription changes on the physical phone.
--   Document the exact permissions and observed callback behaviour.
--   Do not build remote features yet.
-
-**Exit condition:** Demonstrate whether the target phone exposes a
-usable subscription-change signal when the physical SIM is removed and
-reinserted.
-
-### Milestone 1 --- Core alarm prototype
-
--   Arm protection.
--   Record SIM baseline.
--   Detect likely disappearance.
--   Run native countdown.
--   Play native repeating alarm.
--   Stop alarm through PIN-authenticated app flow.
-
-**Exit condition:** Pass the core acceptance flow with the Flutter
-activity closed and screen locked.
-
-### Milestone 2 --- Hardening
-
--   Improve state persistence and error handling.
--   Add event log and clear status reporting.
--   Test process recreation, reboot, battery restrictions, and
-    permission revocation.
--   Verify current Android 17 / target-SDK requirements on the actual
-    device.
-
-### Milestone 3 --- Remote commands
-
--   Add authenticated SMS commands only after the local alarm is stable.
--   Add internet push commands if useful.
--   Add secure location reporting.
--   Test offline and adversarial cases.
-
-### Milestone 4 --- Research features
-
--   Investigate camera feasibility separately.
--   Add only if the platform permits the intended behaviour reliably and
-    transparently.
-
-## 14. Key risks
-
-  --------------------------------------------------------------------------
-  Risk                    Impact                  Mitigation
-  ----------------------- ----------------------- --------------------------
-  Android does not expose Core trigger may be     Validate
-  a reliable physical     imperfect               subscription-change
-  SIM-ejection event                              behaviour on the target
-                                                  phone before building the
-                                                  full app
-
-  Nothing OS stops or     Monitoring may stop     Test manufacturer battery
-  restricts the service                           settings and report
-                                                  monitoring health honestly
-
-  New Android background  Service or audio may    Target current APIs and
-  restrictions            not start as expected   verify
-                                                  foreground-service/audio
-                                                  rules for the target SDK
-
-  False SIM-removal       Unwanted alarm          Use a state-based
-  detection                                       detector, debounce
-                                                  transient changes, and
-                                                  test signal/airplane-mode
-                                                  cases
-
-  Alarm is silenced or    Deterrent is weakened   Document limits; do not
-  interrupted by system                           claim system-level control
-  controls                                        
-
-  Phone is powered off or App cannot react        Treat built-in theft
-  force-stopped                                   protection and device
-                                                  security as separate
-                                                  layers
-
-  SMS unavailable after   Remote command cannot   Add internet command
-  SIM removal             arrive                  channel as a separate
-                                                  optional path
-
-  Remote command spoofing Attacker could trigger  Use strong authentication,
-  or replay               actions                 expiry, unique IDs, and
-                                                  replay protection
-
-  Camera background       Silent capture may not  Keep camera out of the
-  restrictions            work                    core release; perform a
-                                                  separate feasibility spike
-  --------------------------------------------------------------------------
-
-## 15. Open decisions
-
-These should be decided before the relevant implementation stage:
-
-1.  Should restoring the original SIM during the countdown cancel the
-    countdown, or should any detected removal event remain latched until
-    the PIN is entered?
-2.  Should the default countdown be 20 or 30 seconds? The current
-    proposed default is 30 seconds.
-3.  Should protection automatically disarm after a successful alarm
-    cancellation, or should it return to Armed? The proposed
-    first-release behaviour is Disarmed to avoid an immediate repeat
-    alarm.
-4.  Should a future remote alarm command trigger immediately or use the
-    same countdown?
-5.  Which secure backend, if any, should be used for internet commands
-    and location reporting?
-
-## 16. Definition of success
-
-The first release is successful if it reliably demonstrates the core
-local sequence on the target phone:
-
-**Arm → close app → lock phone → remove SIM → countdown → loud alarm →
-unlock → enter PIN → stop alarm.**
-
-The project must clearly communicate that Android and
-device-manufacturer controls can still interrupt or prevent operation.
-The app is a best-effort personal deterrent, not an undefeatable
-anti-theft system.
+and if the app says honestly, in the app and in the store listing, what it can and cannot do. It is a best-effort deterrent that works alongside the phone's own protections, not an undefeatable anti-theft system.
