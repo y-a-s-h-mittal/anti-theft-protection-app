@@ -14,8 +14,8 @@ until the owner unlocks the phone and enters the app PIN.
 | Milestone | State |
 |---|---|
 | 0: SIM-removal detection spike | Done |
-| 1: Core alarm (arm, countdown, alarm, PIN stop) | In progress |
-| 2: Hardening (persistence, event log, reboot/battery tests) | Planned |
+| 1: Core alarm (arm, countdown, alarm, PIN stop) | Done |
+| 2: Hardening (persistence, event log, reboot/battery tests) | In Progress |
 | 3: Remote commands (SMS / push / location) | Planned |
 
 Tested so far on one device: **Nothing Phone (3a) Pro**, single SIM. Other devices
