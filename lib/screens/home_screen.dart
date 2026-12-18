@@ -28,6 +28,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _startPolling();
+    _repostIfRunning();
   }
 
   void _startPolling() {
@@ -40,6 +41,7 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       _startPolling();
+      _repostIfRunning();
     } else {
       _timer?.cancel(); // nobody can see the screen, so don't waste battery refreshing it
       _timer = null;
@@ -73,6 +75,22 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
     final err = await NativeBridge.arm();
     if (err != null) _toast(err);
     _refresh();
+  }
+
+  Future<void> _resume() async {
+    if (!await ensurePermissions(context)) return;
+    _grace = DateTime.now().add(const Duration(seconds: 3));
+    final err = await NativeBridge.resume();
+    if (err != null) _toast(err);
+    _refresh();
+  }
+
+// If the service is alive, re-post its notification (it may have been dismissed).
+  Future<void> _repostIfRunning() async {
+    final s = await NativeBridge.getStatus();
+    if (s.state != ProtectionState.disarmed && s.serviceRunning) {
+      await NativeBridge.resume();
+    }
   }
 
   Future<void> _disarm() async {
@@ -159,6 +177,11 @@ class _HomeScreenState extends State<HomeScreen> with WidgetsBindingObserver {
         child: ListView(padding: const EdgeInsets.all(16), children: [
           StatusCard(status: s, showNotRunning: notRunning, starting: starting),
           const SizedBox(height: 16),
+          if (notRunning) ...[
+            _bigButton(Icons.play_arrow, 'Resume protection', _resume,
+                color: Colors.orange.shade800),
+            const SizedBox(height: 16),
+          ],
           _mainButton(),
           const SizedBox(height: 16),
           Text(

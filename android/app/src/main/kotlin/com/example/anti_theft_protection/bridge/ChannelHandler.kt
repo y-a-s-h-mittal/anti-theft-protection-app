@@ -50,6 +50,7 @@ class ChannelHandler(private val activity: Activity) {
                 }
                 "requestPermissions" -> requestPermissions(result)
                 "arm" -> arm(result)
+                "resume" -> resume(result)
                 "disarm", "stopAlarm" -> disarm(call, result)   // same operation: PIN, then DISARMED
                 "setPin" -> setPin(call, result)
                 "pinStatus" -> result.success(
@@ -101,6 +102,23 @@ class ChannelHandler(private val activity: Activity) {
             pendingPermResult?.success(grantResults.all { it == PackageManager.PERMISSION_GRANTED })
             pendingPermResult = null
         }
+    }
+
+    private fun resume(result: MethodChannel.Result) {
+        val state = ProtectionStore.getState(activity)
+        if (state == ProtectionState.DISARMED) {
+            result.error("NOT_ARMED", "Nothing to resume: protection is disarmed", null); return
+        }
+        if (missingPermissions().isNotEmpty()) {
+            result.error("PERMISSION", "Phone and notification permissions are required", null); return
+        }
+        // Same service start as arm(), but the baseline and state are left untouched.
+        // If the service is already running, this just re-posts the notification.
+        if (!MonitoringService.running) {
+            SpikeLog.add(activity, "RESUME requested while service was not running (state=$state)")
+        }
+        ContextCompat.startForegroundService(activity, Intent(activity, MonitoringService::class.java))
+        result.success(status())
     }
 
     private fun arm(result: MethodChannel.Result) {

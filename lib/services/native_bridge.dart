@@ -40,6 +40,7 @@ class NativeBridge {
 
   /// These return null on success, or an error message.
   static Future<String?> arm() => _call('arm');
+  static Future<String?> resume() => _call('resume');
   static Future<String?> testAlarm() => _call('testAlarm');
   static Future<String?> setCountdownSeconds(int seconds) =>
       _call('setCountdownSeconds', {'seconds': seconds});

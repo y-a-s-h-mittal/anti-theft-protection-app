@@ -14,6 +14,10 @@ import com.example.anti_theft_protection.sim.SimMonitor
 import com.example.anti_theft_protection.state.ProtectionState
 import com.example.anti_theft_protection.state.ProtectionStore
 import com.example.anti_theft_protection.state.SpikeLog
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 
 class MonitoringService : Service() {
     companion object {
@@ -23,16 +27,29 @@ class MonitoringService : Service() {
         private const val FGS_TYPES =
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE or
                     ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+        private const val ACTION_DISMISSED = "com.example.anti_theft_protection.NOTIF_DISMISSED"
     }
 
     private var monitor: SimMonitor? = null
     private lateinit var countdown: CountdownManager   // need a real Context, so built in onCreate
     private lateinit var alarm: AlarmPlayer
+    // Fires when the user swipes the notification away (Android 14+ allows that).
+    private val dismissReceiver = object : BroadcastReceiver() {
+        override fun onReceive(c: Context, i: Intent) {
+            if (ProtectionStore.getState(this@MonitoringService) == ProtectionState.DISARMED) return
+            SpikeLog.add(this@MonitoringService, "NOTIFICATION dismissed by user, re-posting")
+            refreshNotification()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
         countdown = CountdownManager(this) { onCountdownExpired() }
         alarm = AlarmPlayer(this)
+        ContextCompat.registerReceiver(
+            this, dismissReceiver, IntentFilter(ACTION_DISMISSED),
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -118,6 +135,13 @@ class MonitoringService : Service() {
             .setSmallIcon(android.R.drawable.ic_lock_idle_lock)
             .setContentIntent(open)
             .setOngoing(true)
+            .setDeleteIntent(
+                PendingIntent.getBroadcast(
+                    this, 1,
+                    Intent(ACTION_DISMISSED).setPackage(packageName),
+                    PendingIntent.FLAG_IMMUTABLE
+                )
+            )
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         if (state == ProtectionState.COUNTDOWN) {
             // Built-in chronometer ticks by itself, so it costs no wake-ups.
@@ -140,6 +164,7 @@ class MonitoringService : Service() {
         monitor?.stop()
         monitor = null
         running = false
+        runCatching { unregisterReceiver(dismissReceiver) }
         super.onDestroy()
     }
 
